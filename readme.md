@@ -1,17 +1,24 @@
-# RTOS_01_LED_UART_OLED
+# RTOS_14_Tickless
 
 ## Introduction
 
-This project is based on the STM32F103 series MCU, STM32 HAL library, and **FreeRTOS** (CMSIS-RTOS v2) real-time operating system. It demonstrates a classic multi-tasking concurrent execution application.
-The system features three concurrent tasks: LED toggling, UART string transmission, and OLED display updating, configured using STM32CubeMX and built with CMake.
+This project is based on the STM32F103 series MCU, STM32 HAL library, and **FreeRTOS** (CMSIS-RTOS v2) real-time operating system. It demonstrates the implementation and verification of **FreeRTOS Tickless Idle** low-power mode alongside concurrent multi-task execution.
+
+When all application tasks are blocked/delayed, the FreeRTOS kernel automatically stops the periodic SysTick timer interrupt, calculates the expected sleep duration, configures the timer to wake up at the next scheduled unblock time, and places the MCU into a low-power sleep mode (`WFI`).
 
 ## Key Features
 
-- **FreeRTOS Multi-Tasking**: Manages and schedules concurrent tasks using the CMSIS-RTOS v2 API.
-- **LED Task (`LEDTask`)**: Controls the onboard LED on pin `PC13`, toggling its state every 1000ms (Priority: Normal).
-- **UART Task (`UARTTask`)**: Transmits `"UART Sending...\r\n"` via USART1 every 2000ms (Priority: Low).
-- **OLED Task (`OLEDTask`)**: Uses software I2C to drive the OLED display (`PB9`=SCL, `PB8`=SDA), dynamically updating an incrementing hex counter and blinking status text (Priority: Low).
-- **Modular Software Architecture**: Seamlessly integrates STM32CubeMX HAL/FreeRTOS code with custom user drivers.
+- **Tickless Idle Low-Power Mode (`configUSE_TICKLESS_IDLE = 1`)**: Suppresses periodic SysTick interrupts during idle periods to enter low-power sleep mode, waking up only upon peripheral interrupts or when the next task is ready to run.
+- **Pre/Post-Sleep Hooks**:
+  - `PreSleepProcessing()`: Executed right before entering sleep mode, updating the OLED display with `"Entry Tickless."`.
+  - `PostSleepProcessing()`: Executed immediately upon waking up, clearing the sleep status string.
+- **FreeRTOS Multi-Tasking**:
+  - **LED Task (`LEDTask`)**: Controls the onboard LED on pin `PC13`, toggling its state every 1000ms (Priority: Normal).
+  - **UART Task (`UARTTask`)**: Transmits `"UART Sending...\r\n"` via USART1 every 2000ms (Priority: Low).
+  - **OLED Task (`OLEDTask`)**: Drives the OLED display via software I2C (`PB8`=SCL, `PB9`=SDA), refreshing an incrementing hex counter and blinking status text every 250ms (Priority: Low).
+- **Run-Time Statistics Support**: Configured with Cortex-M3 DWT cycle counter (`DWT->CYCCNT`) for high-resolution timing statistics (`configGENERATE_RUN_TIME_STATS = 1`).
+- **Dedicated HAL Timebase**: Uses hardware timer `TIM4` as the HAL timebase source, leaving `SysTick` dedicated to FreeRTOS kernel scheduling and tickless suppression.
+- **Modular Software Architecture**: Seamlessly integrates STM32CubeMX HAL/FreeRTOS configuration with custom user drivers.
 
 ## Key Files
 
@@ -19,7 +26,9 @@ The system features three concurrent tasks: LED toggling, UART string transmissi
 - `CMakePresets.json`: Configuration and build presets supporting `Debug` and `Release`.
 - `config.ioc`: STM32CubeMX project configuration file.
 - `Core/Src/main.c`: Main entry point initializing HAL, system clock, peripherals, and starting the FreeRTOS scheduler.
-- `Core/Src/freertos.c`: FreeRTOS task definitions and entry functions (`EntryLEDTask`, `EntryUARTTask`, `EntryOLEDTask`).
+- `Core/Src/freertos.c`: FreeRTOS task definitions, entry functions, runtime stats hooks, and `PreSleepProcessing` / `PostSleepProcessing` hooks.
+- `Core/Inc/FreeRTOSConfig.h`: FreeRTOS configuration header enabling Tickless Idle (`configUSE_TICKLESS_IDLE 1`), DWT runtime stats, and sleep hooks.
+- `Core/Src/stm32f1xx_hal_timebase_tim.c`: TIM4 timebase initialization and ISR for HAL tick.
 - `Core/Src/OLED.c`: OLED display control logic and software I2C driver implementation.
 - `Core/Inc/OLED.h`: Header file declaring OLED functions.
 - `Core/Inc/OLED_Font.h`: Font library data for ASCII character display.
@@ -39,7 +48,7 @@ The system features three concurrent tasks: LED toggling, UART string transmissi
 Recommended using VS Code CMake Tools or executing commands in terminal:
 
 ```bash
-cd d:/Electronics/RTOS/RTOS_Projects/RTOS_01_LED_UART_OLED
+cd d:/Electronics/RTOS/RTOS_Projects/RTOS_14_Tickless
 cmake --preset Debug
 cmake --build --preset Debug
 ```
@@ -50,7 +59,8 @@ cmake --build --preset Debug
 2. Upon system reset or power-up:
    - Onboard LED (`PC13`) toggles every 1 second.
    - Serial terminal connected to USART1 (115200 8N1) receives `"UART Sending...\r\n"` every 2 seconds.
-   - OLED screen displays an incrementing hexadecimal value with blinking status text.
+   - OLED screen displays an incrementing hexadecimal value (`Line 1`) and blinking status `"OLED Refreshing"` (`Line 2`).
+   - When all tasks enter delay/blocked states, the MCU enters Tickless Idle sleep mode, indicated by `"Entry Tickless."` on OLED `Line 3`.
 
 ## Hardware Specification
 
@@ -58,8 +68,9 @@ cmake --build --preset Debug
 - **LED Pin**: `PC13`
 - **USART1 Pins**: `PA9` (TX), `PA10` (RX)
 - **OLED (Software I2C)**:
-  - `PB9`: SCL (Clock)
-  - `PB8`: SDA (Data)
+  - `PB8`: SCL (Clock)
+  - `PB9`: SDA (Data)
+- **HAL Timebase Timer**: `TIM4`
 
 ## License
 
